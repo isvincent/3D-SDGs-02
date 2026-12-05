@@ -1,0 +1,1823 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SDGs 永續發展城市｜微縮世界 3D 互動探索站</title>
+  <meta name="description" content="SDGs 永續發展城市微縮世界：透過可互動的 3D 模型探索聯合國 17 項永續發展目標，適合課堂教學與自主學習。" />
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SDGs微縮城市" />
+  <link rel="icon" href="icons/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+
+  <!-- Noto Sans TC 字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <!-- GSAP 鏡頭與微動畫 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+
+  <!-- Tone.js 程式化音訊 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: 'Noto Sans TC', sans-serif;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #dff3f8;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+    /* 毛玻璃面板樣式 */
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.80);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      box-shadow: 0 10px 30px -8px rgba(15, 23, 42, 0.14);
+    }
+    .glass-dark {
+      background: rgba(15, 23, 42, 0.76);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+    /* 自訂捲軸 */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+    /* 自訂滑桿 */
+    input[type="range"].sdg-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      outline: none;
+    }
+    input[type="range"].sdg-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #0d9488;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(13, 148, 136, 0.45);
+      cursor: pointer;
+    }
+    /* 隱藏水平捲軸但保留滑動 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* 浮動提示動畫 */
+    @keyframes floatSoft {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .animate-float {
+      animation: floatSoft 2.8s ease-in-out infinite;
+    }
+    /* RWD：安全區域與極小螢幕適配 */
+    body {
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    @media (max-width: 380px) {
+      html, body { font-size: 14px; }
+    }
+    @media (orientation: landscape) and (max-height: 420px) {
+      #info-card, aside { max-height: 56vh; }
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+
+  <!-- 3D 畫布容器 -->
+  <div id="canvas-container"></div>
+
+  <!-- 載入遮罩 -->
+  <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 via-sky-50 to-teal-100 transition-opacity duration-700">
+    <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-sky-500 flex items-center justify-center shadow-xl mb-4 animate-bounce">
+      <span class="text-3xl">🌍</span>
+    </div>
+    <h1 class="text-xl sm:text-2xl font-black text-slate-800 tracking-wide">SDGs 永續發展城市｜微縮世界 3D</h1>
+    <p class="text-sm text-slate-600 mt-1">正在建構微縮島嶼、再生能源與生態系統...</p>
+  </div>
+
+  <!-- 頂部 HUD 狀態列 -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-30 pointer-events-none flex flex-col gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <!-- 標題與核心指標 -->
+      <div class="glass-panel pointer-events-auto rounded-2xl px-3 py-2 flex items-center gap-3 max-w-full overflow-x-auto no-scrollbar">
+        <div class="flex items-center gap-2 shrink-0 pr-2 border-r border-slate-200/80">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-base shadow-sm">🌱</div>
+          <div class="leading-tight">
+            <div class="text-xs sm:text-sm font-black text-slate-800 whitespace-nowrap">SDGs 永續微縮城市</div>
+            <div class="text-[10px] text-slate-500 hidden sm:block">3D 互動探索站</div>
+          </div>
+        </div>
+
+        <!-- 即時 KPI -->
+        <div class="flex items-center gap-2.5 sm:gap-3.5 text-xs shrink-0">
+          <div class="flex flex-col">
+            <span class="text-[10px] text-slate-500 font-medium">永續總分</span>
+            <span id="hud-score" class="font-black text-emerald-600 text-sm">86</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-[10px] text-slate-500 font-medium">淨零進度</span>
+            <span id="hud-netzero" class="font-black text-teal-600 text-sm">78%</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-[10px] text-slate-500 font-medium">綠電佔比</span>
+            <span id="hud-green" class="font-black text-sky-600 text-sm">74%</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-[10px] text-slate-500 font-medium">AQI 空氣</span>
+            <span id="hud-aqi" class="font-black text-emerald-600 text-sm">22 優</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側快捷工具列 -->
+      <div class="glass-panel pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1 sm:gap-1.5 ml-auto">
+        <!-- 日照時段切換 -->
+        <button id="btn-time" onclick="cycleTimeOfDay()" title="切換日照時段" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 transition flex items-center gap-1">
+          <span id="icon-time">☀️</span><span id="label-time" class="hidden md:inline">晨光晴朗</span>
+        </button>
+        <!-- 天氣切換 -->
+        <button id="btn-weather" onclick="cycleWeather()" title="切換天氣特效" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 transition flex items-center gap-1">
+          <span id="icon-weather">🍃</span><span id="label-weather" class="hidden md:inline">晴朗微風</span>
+        </button>
+        <!-- Tone.js 音效開關 -->
+        <button id="btn-audio" onclick="toggleAudio()" title="開關 Tone.js 環境聲景與音效" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1">
+          <span id="icon-audio">🔇</span><span class="hidden lg:inline">聲景</span>
+        </button>
+        <!-- 語音導覽開關 -->
+        <button id="btn-tts" onclick="toggleTTS()" title="開關中文語音朗讀" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1">
+          <span id="icon-tts">🗣️</span><span class="hidden lg:inline">語音</span>
+        </button>
+        <!-- 顯眼的「回到全景」按鈕 -->
+        <button onclick="resetOverview()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md shadow-emerald-500/25 transition flex items-center gap-1 active:scale-95">
+          <span>🌐</span><span>回到全景</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 左側可收合：環境與政策模擬面板 + 探究任務 -->
+  <aside class="fixed left-2.5 top-[72px] sm:top-[76px] z-20 flex flex-col gap-2 max-w-[290px] w-[calc(100vw-20px)] sm:w-[280px] pointer-events-none">
+    <!-- 面板收合切換按鈕列 -->
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button id="toggle-sim-btn" onclick="toggleDrawer('sim')" class="glass-panel px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-white transition flex items-center gap-1.5 shadow-sm">
+        <span>🎛️</span><span>政策模擬</span>
+      </button>
+      <button id="toggle-quest-btn" onclick="toggleDrawer('quest')" class="glass-panel px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-white transition flex items-center gap-1.5 shadow-sm">
+        <span>🎯</span><span>任務 <span id="quest-badge" class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px]">0/4</span></span>
+      </button>
+      <button onclick="openSdgModal()" class="glass-panel px-2.5 py-1.5 rounded-xl text-xs font-bold text-indigo-700 hover:bg-white transition flex items-center gap-1 shadow-sm" title="SDGs 17 目標全景對照表">
+        <span>🌈</span><span class="hidden sm:inline">17目標</span>
+      </button>
+    </div>
+
+    <!-- 政策模擬抽屜 -->
+    <div id="drawer-sim" class="glass-panel pointer-events-auto rounded-2xl p-3.5 hidden flex-col gap-3 max-h-[60vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between border-b border-slate-200/80 pb-2">
+        <span class="text-xs font-black text-slate-800 flex items-center gap-1.5">⚡ 環境與永續政策模擬</span>
+        <button onclick="toggleDrawer('sim')" class="text-slate-400 hover:text-slate-700 text-sm leading-none">✕</button>
+      </div>
+
+      <!-- 拉桿 1：風力強度 -->
+      <div class="flex flex-col gap-1">
+        <div class="flex justify-between text-xs">
+          <span class="font-bold text-slate-700">💨 風力強度</span>
+          <span id="val-wind" class="font-bold text-teal-600">65%</span>
+        </div>
+        <input id="slider-wind" type="range" min="10" max="100" value="65" class="sdg-slider w-full" oninput="onSliderChange()" />
+      </div>
+
+      <!-- 拉桿 2：日照與光電效率 -->
+      <div class="flex flex-col gap-1">
+        <div class="flex justify-between text-xs">
+          <span class="font-bold text-slate-700">☀️ 日照與光電效率</span>
+          <span id="val-solar" class="font-bold text-amber-600">75%</span>
+        </div>
+        <input id="slider-solar" type="range" min="10" max="100" value="75" class="sdg-slider w-full" oninput="onSliderChange()" />
+      </div>
+
+      <!-- 拉桿 3：大眾運輸與電動化 -->
+      <div class="flex flex-col gap-1">
+        <div class="flex justify-between text-xs">
+          <span class="font-bold text-slate-700">🚆 大眾運輸與電動化</span>
+          <span id="val-transit" class="font-bold text-sky-600">70%</span>
+        </div>
+        <input id="slider-transit" type="range" min="10" max="100" value="70" class="sdg-slider w-full" oninput="onSliderChange()" />
+      </div>
+
+      <!-- 拉桿 4：資源回收與綠覆率 -->
+      <div class="flex flex-col gap-1">
+        <div class="flex justify-between text-xs">
+          <span class="font-bold text-slate-700">♻️ 資源回收與綠覆率</span>
+          <span id="val-recycle" class="font-bold text-emerald-600">75%</span>
+        </div>
+        <input id="slider-recycle" type="range" min="10" max="100" value="75" class="sdg-slider w-full" oninput="onSliderChange()" />
+      </div>
+
+      <p class="text-[11px] text-slate-500 leading-relaxed bg-slate-50/80 p-2 rounded-xl">
+        💡 拖曳拉桿將即時改變 3D 風機轉速、太陽能板傾角、輕軌班次、回收輸送帶與場內 4 座 3D 監控螢幕數值！
+      </p>
+    </div>
+
+    <!-- 探究任務抽屜 -->
+    <div id="drawer-quest" class="glass-panel pointer-events-auto rounded-2xl p-3.5 hidden flex-col gap-2.5 max-h-[60vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between border-b border-slate-200/80 pb-2">
+        <span class="text-xs font-black text-slate-800 flex items-center gap-1.5">🏆 SDGs 互動探究任務</span>
+        <button onclick="toggleDrawer('quest')" class="text-slate-400 hover:text-slate-700 text-sm leading-none">✕</button>
+      </div>
+      <div id="quest-list" class="flex flex-col gap-2 text-xs"></div>
+    </div>
+  </aside>
+
+  <!-- 右側互動對話與知識面板（點擊 3D 人物或 3D 螢幕時顯示） -->
+  <section id="info-card" class="fixed right-2.5 top-[72px] sm:top-[76px] z-30 w-[calc(100vw-20px)] sm:w-[330px] glass-panel rounded-2xl p-4 hidden flex-col gap-3 max-h-[68vh] overflow-y-auto custom-scroll transition-all">
+    <div class="flex items-start justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+      <div class="flex items-center gap-2.5">
+        <div id="card-avatar" class="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-xl shrink-0">👩‍🔬</div>
+        <div>
+          <h2 id="card-title" class="text-sm font-black text-slate-800">林能源博士</h2>
+          <p id="card-subtitle" class="text-[11px] font-bold text-teal-600">綠能工程師｜SDG 7、13</p>
+        </div>
+      </div>
+      <button onclick="closeInfoCard()" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold">✕</button>
+    </div>
+
+    <div id="card-body" class="text-xs text-slate-700 leading-relaxed space-y-2"></div>
+
+    <!-- 專屬互動按鈕 -->
+    <div id="card-actions" class="flex flex-col gap-2 pt-1"></div>
+  </section>
+
+  <!-- 底部快速分區視角導覽列 -->
+  <nav class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[96vw]">
+    <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <button onclick="flyToZone('overview')" data-zone="overview" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-emerald-600 text-white shadow-sm transition">🌍 全景總覽</button>
+      <button onclick="flyToZone('energy')" data-zone="energy" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition">⚡ 淨零綠能高地</button>
+      <button onclick="flyToZone('downtown')" data-zone="downtown" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition">🏙️ 垂直森林市中心</button>
+      <button onclick="flyToZone('farm')" data-zone="farm" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition">🌱 智慧農場與循環樞紐</button>
+      <button onclick="flyToZone('wetland')" data-zone="wetland" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition">💧 淨水濕地公園</button>
+      <button onclick="flyToZone('campus')" data-zone="campus" class="zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition">📚 全齡共融學園</button>
+    </div>
+  </nav>
+
+  <!-- 輕量提示 Toast -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-dark px-4 py-2 rounded-full text-xs font-bold shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 text-center max-w-[90vw]"></div>
+
+  <!-- SDGs 17 目標全景對照表 Modal -->
+  <div id="sdg-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3">
+    <div class="glass-panel bg-white/95 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
+        <div>
+          <h3 class="text-base font-black text-slate-800">🌈 聯合國 SDGs 17 項永續發展目標｜微縮城市對照表</h3>
+          <p class="text-xs text-slate-500">點擊各目標可查看在微縮城市中的對應實踐分區</p>
+        </div>
+        <button onclick="closeSdgModal()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+      </div>
+      <div id="sdg-grid" class="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 overflow-y-auto custom-scroll"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 全域狀態與模擬參數
+    // =========================================================================
+    const state = {
+      timeIndex: 0, // 0: 晨光晴朗, 1: 黃金黃昏, 2: 璀璨夜景
+      weatherIndex: 0, // 0: 晴朗微風, 1: 強風發電, 2: 豐沛降雨
+      wind: 65,
+      solar: 75,
+      transit: 70,
+      recycle: 75,
+      // 互動特效增幅
+      boostWind: 0,
+      boostTransit: 0,
+      boostFarm: 0,
+      boostWater: 0,
+      // 音訊與語音
+      audioEnabled: false,
+      audioInitialized: false,
+      ttsEnabled: false,
+      // 互動任務追蹤
+      talkedCharacters: new Set(),
+      visitedNight: false,
+      quests: [
+        { id: 'green90', title: '綠能先鋒：讓綠電佔比達 90% 以上', done: false },
+        { id: 'netzero', title: '淨零達標：讓淨零碳排進度達 95% 以上', done: false },
+        { id: 'talk5', title: '城市探索家：訪談全部 5 位永續導覽員', done: false },
+        { id: 'night', title: '智慧夜城：切換至璀璨夜景觀察節能照明', done: false }
+      ],
+      // 即時計算指標
+      metrics: {
+        score: 86,
+        netZero: 78,
+        greenRatio: 74,
+        aqi: 22,
+        windMW: 120,
+        solarMW: 95,
+        bessPct: 82,
+        waterPure: 96.4,
+        biodiversity: 92,
+        recycleRate: 81,
+        foodYield: 420
+      }
+    };
+
+    const TIME_MODES = [
+      { name: '晨光晴朗', icon: '☀️', sky: 0xdff3f8, fog: 0xdff3f8, sunColor: 0xfff8e7, sunInt: 1.35, ambColor: 0xdbeafe, ambInt: 0.72, sunPos: [28, 36, 22], nightGlow: 0.05 },
+      { name: '黃金黃昏', icon: '🌇', sky: 0xfed7aa, fog: 0xfdba74, sunColor: 0xff9248, sunInt: 1.15, ambColor: 0xfde68a, ambInt: 0.55, sunPos: [-32, 16, 18], nightGlow: 0.45 },
+      { name: '璀璨夜景', icon: '🌙', sky: 0x0f172a, fog: 0x0f172a, sunColor: 0x60a5fa, sunInt: 0.32, ambColor: 0x1e293b, ambInt: 0.42, sunPos: [-20, 32, -18], nightGlow: 1.0 }
+    ];
+
+    const WEATHER_MODES = [
+      { name: '晴朗微風', icon: '🍃', windAdd: 0, rain: false },
+      { name: '強風發電', icon: '💨', windAdd: 30, rain: false },
+      { name: '豐沛降雨', icon: '🌧️', windAdd: 12, rain: true }
+    ];
+
+    const ZONES = {
+      overview: { pos: [34, 28, 36], target: [0, 1.5, 0], label: '全景總覽' },
+      energy:   { pos: [-22, 15, -20], target: [-10, 4.5, -10], label: '淨零綠能高地' },
+      downtown: { pos: [18, 16, 12], target: [3, 4.5, -4], label: '垂直森林市中心' },
+      farm:     { pos: [-22, 12, 20], target: [-10, 3.2, 9], label: '智慧農場與循環樞紐' },
+      wetland:  { pos: [22, 12, 22], target: [10, 1.8, 10], label: '淨水濕地公園' },
+      campus:   { pos: [4, 11, 24], target: [0, 2.2, 11], label: '全齡共融學園' }
+    };
+
+    const SDGS_17 = [
+      { n: 1, name: '消除貧窮', color: '#E5243B', zone: 'campus' },
+      { n: 2, name: '消除飢餓', color: '#DDA63A', zone: 'farm' },
+      { n: 3, name: '健康與福祉', color: '#4C9F38', zone: 'campus' },
+      { n: 4, name: '優質教育', color: '#C5192D', zone: 'campus' },
+      { n: 5, name: '性別平權', color: '#FF3A21', zone: 'campus' },
+      { n: 6, name: '淨水與衛生', color: '#26BDE2', zone: 'wetland' },
+      { n: 7, name: '可負擔潔淨能源', color: '#FCC30B', zone: 'energy' },
+      { n: 8, name: '尊嚴就業與經濟', color: '#A21942', zone: 'downtown' },
+      { n: 9, name: '工業創新與基礎', color: '#FD6925', zone: 'downtown' },
+      { n: 10, name: '減少不平等', color: '#DD1367', zone: 'campus' },
+      { n: 11, name: '永續城鄉', color: '#FD9D24', zone: 'downtown' },
+      { n: 12, name: '責任消費與生產', color: '#BF8B2E', zone: 'farm' },
+      { n: 13, name: '氣候行動', color: '#3F7E44', zone: 'energy' },
+      { n: 14, name: '保育海洋生態', color: '#0A97D9', zone: 'wetland' },
+      { n: 15, name: '保育陸域生態', color: '#56C02B', zone: 'wetland' },
+      { n: 16, name: '和平正義與制度', color: '#00689D', zone: 'campus' },
+      { n: 17, name: '多元夥伴關係', color: '#19486A', zone: 'campus' }
+    ];
+
+    // =========================================================================
+    // 2. Tone.js 程式化音訊系統
+    // =========================================================================
+    const audioSys = {
+      padSynth: null,
+      fxSynth: null,
+      noise: null,
+      noiseFilter: null,
+      loop: null,
+      async init() {
+        if (state.audioInitialized || typeof Tone === 'undefined') return;
+        try {
+          await Tone.start();
+          // 柔和環境五聲音階合成器
+          const reverb = new Tone.Reverb({ decay: 4, wet: 0.45 }).toDestination();
+          this.padSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'sine' },
+            envelope: { attack: 1.2, decay: 0.8, sustain: 0.4, release: 2.2 }
+          }).connect(reverb);
+          this.padSynth.volume.value = -24;
+
+          // 互動音效合成器
+          this.fxSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.02, decay: 0.18, sustain: 0.05, release: 0.4 }
+          }).toDestination();
+          this.fxSynth.volume.value = -12;
+
+          // 微風/水流濾波白噪音
+          this.noiseFilter = new Tone.Filter(420, 'lowpass').toDestination();
+          this.noise = new Tone.Noise('pink').connect(this.noiseFilter);
+          this.noise.volume.value = -34;
+          this.noise.start();
+
+          // 五聲音階環境和弦循環
+          const notes = ['C4', 'D4', 'E4', 'G4', 'A4', 'C5'];
+          this.loop = new Tone.Loop((time) => {
+            if (!state.audioEnabled) return;
+            const n1 = notes[Math.floor(Math.random() * notes.length)];
+            const n2 = notes[Math.floor(Math.random() * notes.length)];
+            this.padSynth.triggerAttackRelease([n1, n2], '2n', time);
+          }, '4s').start(0);
+
+          Tone.Transport.start();
+          state.audioInitialized = true;
+        } catch (err) {
+          console.warn('Tone.js init skipped:', err);
+        }
+      },
+      playClick() {
+        if (!state.audioEnabled || !this.fxSynth) return;
+        this.fxSynth.triggerAttackRelease('G5', '16n');
+      },
+      playCharacter() {
+        if (!state.audioEnabled || !this.fxSynth) return;
+        const now = Tone.now();
+        this.fxSynth.triggerAttackRelease('C5', '16n', now);
+        this.fxSynth.triggerAttackRelease('E5', '16n', now + 0.08);
+        this.fxSynth.triggerAttackRelease('G5', '8n', now + 0.16);
+      },
+      playCelebration() {
+        if (!state.audioEnabled || !this.fxSynth) return;
+        const now = Tone.now();
+        ['C5', 'E5', 'G5', 'B5', 'C6'].forEach((n, i) => {
+          this.fxSynth.triggerAttackRelease(n, '8n', now + i * 0.09);
+        });
+      },
+      updateAmbience() {
+        if (!state.audioInitialized || !this.noise) return;
+        if (!state.audioEnabled) {
+          this.noise.volume.rampTo(-60, 0.3);
+          return;
+        }
+        const weather = WEATHER_MODES[state.weatherIndex];
+        const freq = weather.rain ? 900 : (weather.windAdd > 20 ? 680 : 380);
+        const vol = weather.rain ? -26 : -33;
+        this.noiseFilter.frequency.rampTo(freq, 0.6);
+        this.noise.volume.rampTo(vol, 0.6);
+      }
+    };
+
+    // =========================================================================
+    // 3. Three.js 核心場景初始化
+    // =========================================================================
+    let scene, camera, renderer, controls, sunLight, hemiLight;
+    const interactiveObjects = []; // 可點擊物件（人物、3D螢幕）
+    const animatedItems = {
+      turbineBlades: [],
+      solarPanels: [],
+      bessBars: [],
+      windowMats: [],
+      sdgWheel: null,
+      trainCars: [],
+      trainCurve: null,
+      buses: [],
+      busCurve: null,
+      farmRacks: [],
+      farmLightMats: [],
+      conveyorBlocks: [],
+      drones: [],
+      ferry: null,
+      clarifierArm: null,
+      waterMesh: null,
+      waterRing: null,
+      birds: [],
+      clouds: [],
+      characters: [],
+      rainSystem: null,
+      confettiSystem: null,
+      confettiVelocities: [],
+      confettiActive: false
+    };
+    const displays = []; // 4 座 3D CanvasTexture 螢幕
+
+    function initThree() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(TIME_MODES[0].sky);
+      scene.fog = new THREE.FogExp2(TIME_MODES[0].fog, 0.0085);
+
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 220);
+      camera.position.set(...ZONES.overview.pos);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls：支援桌機拖曳縮放平移 + 手機單指旋轉雙指縮放平移
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI / 2 - 0.05;
+      controls.minDistance = 8;
+      controls.maxDistance = 78;
+      controls.target.set(...ZONES.overview.target);
+      controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN
+      };
+
+      // 光源系統
+      hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x86efac, 0.72);
+      scene.add(hemiLight);
+
+      sunLight = new THREE.DirectionalLight(0xfff8e7, 1.35);
+      sunLight.position.set(28, 36, 22);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 110;
+      const d = 28;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      // 建立完整微縮世界
+      buildMiniatureBase();
+      buildZone1Energy();
+      buildZone2Downtown();
+      buildZone3FarmAndRecycle();
+      buildZone4Wetland();
+      buildZone5Campus();
+      build3DDisplays();
+      buildCharacters();
+      buildAtmosphereAndParticles();
+
+      // 事件監聽
+      window.addEventListener('resize', onWindowResize);
+      setupPointerInteraction(renderer.domElement);
+    }
+
+    // 輔助函式：建立帶陰影的網格
+    function makeMesh(geo, mat, x = 0, y = 0, z = 0, cast = true, receive = true) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = cast;
+      m.receiveShadow = receive;
+      return m;
+    }
+
+    // 輔助函式：建立可愛立體微縮樹
+    function createTree(x, y, z, scale = 1, color = 0x22c55e) {
+      const g = new THREE.Group();
+      const trunk = makeMesh(
+        new THREE.CylinderGeometry(0.14 * scale, 0.2 * scale, 0.9 * scale, 6),
+        new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 }),
+        0, 0.45 * scale, 0
+      );
+      const foliage1 = makeMesh(
+        new THREE.ConeGeometry(0.75 * scale, 1.3 * scale, 7),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.75 }),
+        0, 1.3 * scale, 0
+      );
+      const foliage2 = makeMesh(
+        new THREE.ConeGeometry(0.55 * scale, 1.0 * scale, 7),
+        new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.75 }),
+        0, 1.95 * scale, 0
+      );
+      g.add(trunk, foliage1, foliage2);
+      g.position.set(x, y, z);
+      scene.add(g);
+      return g;
+    }
+
+    // =========================================================================
+    // 4. 浮空剖面微縮台座（地層、發光含水層、管線、溫潤木質底座）
+    // =========================================================================
+    function buildMiniatureBase() {
+      const baseGroup = new THREE.Group();
+
+      // 溫潤木質展示底座
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xb47b49, roughness: 0.65, metalness: 0.05 });
+      const woodBase = makeMesh(new THREE.BoxGeometry(40.8, 1.4, 40.8), woodMat, 0, -4.6, 0);
+      baseGroup.add(woodBase);
+
+      // 深層岩盤剖面
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+      baseGroup.add(makeMesh(new THREE.BoxGeometry(39.4, 1.8, 39.4), rockMat, 0, -3.0, 0));
+
+      // 地下水含水層發光水脈（側邊可見）
+      const aquiferMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55, roughness: 0.25
+      });
+      baseGroup.add(makeMesh(new THREE.BoxGeometry(39.6, 0.45, 39.6), aquiferMat, 0, -1.9, 0, false, false));
+
+      // 土壤表層剖面
+      const soilMat = new THREE.MeshStandardMaterial({ color: 0x85583a, roughness: 0.88 });
+      baseGroup.add(makeMesh(new THREE.BoxGeometry(39.4, 1.2, 39.4), soilMat, 0, -1.05, 0));
+
+      // 側邊地熱與再生管線剖面裝飾
+      const pipeGeo = new THREE.CylinderGeometry(0.16, 0.16, 12, 8);
+      pipeGeo.rotateZ(Math.PI / 2);
+      const pipeGeoMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.35, metalness: 0.4 });
+      const pipeWaterMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.35, metalness: 0.4 });
+      baseGroup.add(makeMesh(pipeGeo, pipeGeoMat, -9, -2.8, 19.78, false, false));
+      baseGroup.add(makeMesh(pipeGeo, pipeWaterMat, 8, -1.9, 19.78, false, false));
+      baseGroup.add(makeMesh(pipeGeo, pipeGeoMat, -8, -2.8, -19.78, false, false));
+
+      // 島嶼綠地頂層
+      const grassMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.85 });
+      baseGroup.add(makeMesh(new THREE.BoxGeometry(39.6, 0.7, 39.6), grassMat, 0, -0.1, 0, false, true));
+
+      // 淨零綠能高地（左後方抬升台地）
+      const highlandMat = new THREE.MeshStandardMaterial({ color: 0x6ee7b7, roughness: 0.8 });
+      baseGroup.add(makeMesh(new THREE.BoxGeometry(15.5, 2.2, 15.5), highlandMat, -11.5, 1.2, -11.5));
+      // 坡道銜接
+      const slope = makeMesh(new THREE.BoxGeometry(4, 1.6, 12), highlandMat, -3.5, 0.7, -11.5);
+      slope.rotation.z = -0.35;
+      baseGroup.add(slope);
+
+      scene.add(baseGroup);
+    }
+
+    // =========================================================================
+    // 5. 分區一：淨零綠能高地（SDG 7、13）
+    // =========================================================================
+    function buildZone1Energy() {
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.1 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.4 });
+
+      // 3 座白色三葉風力發電機
+      const turbinePositions = [[-15.5, 2.3, -15.5], [-10.5, 2.3, -16.2], [-16.2, 2.3, -10.2]];
+      turbinePositions.forEach(([tx, ty, tz]) => {
+        const group = new THREE.Group();
+        group.position.set(tx, ty, tz);
+        // 塔柱
+        group.add(makeMesh(new THREE.CylinderGeometry(0.18, 0.34, 6.2, 10), whiteMat, 0, 3.1, 0));
+        // 機艙
+        group.add(makeMesh(new THREE.BoxGeometry(0.55, 0.55, 1.1), whiteMat, 0, 6.2, 0.15));
+        // 葉片旋轉軸
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 6.2, 0.72);
+        rotor.add(makeMesh(new THREE.SphereGeometry(0.24, 10, 10), whiteMat));
+        for (let i = 0; i < 3; i++) {
+          const bladeWrap = new THREE.Group();
+          bladeWrap.rotation.z = (i * Math.PI * 2) / 3;
+          const blade = makeMesh(new THREE.BoxGeometry(0.18, 2.5, 0.06), whiteMat, 0, 1.35, 0);
+          bladeWrap.add(blade);
+          rotor.add(bladeWrap);
+        }
+        group.add(rotor);
+        scene.add(group);
+        animatedItems.turbineBlades.push(rotor);
+      });
+
+      // 太陽能光電追日陣列
+      const solarMat = new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8, emissive: 0x1e3a8a, emissiveIntensity: 0.2, roughness: 0.15, metalness: 0.7
+      });
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 3; c++) {
+          const sx = -13.5 + c * 2.4;
+          const sz = -8.2 + r * 2.2;
+          const stand = makeMesh(new THREE.CylinderGeometry(0.08, 0.1, 0.9, 6), darkMat, sx, 2.75, sz);
+          scene.add(stand);
+          const panel = makeMesh(new THREE.BoxGeometry(1.9, 0.08, 1.35), solarMat, sx, 3.25, sz);
+          panel.rotation.x = 0.35;
+          scene.add(panel);
+          animatedItems.solarPanels.push(panel);
+        }
+      }
+
+      // 儲能電池站 (BESS) 搭配發光進度柱
+      const bessBase = makeMesh(new THREE.BoxGeometry(3.4, 1.5, 2.2), whiteMat, -6.8, 3.05, -13.2);
+      scene.add(bessBase);
+      for (let i = 0; i < 4; i++) {
+        const barMat = new THREE.MeshStandardMaterial({
+          color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.75, roughness: 0.2
+        });
+        const bar = makeMesh(new THREE.BoxGeometry(0.45, 1.1, 0.18), barMat, -7.85 + i * 0.7, 3.05, -12.05, false, false);
+        scene.add(bar);
+        animatedItems.bessBars.push(bar);
+      }
+    }
+
+    // =========================================================================
+    // 6. 分區二：垂直森林永續市中心（SDG 9、11）
+    // =========================================================================
+    function buildZone2Downtown() {
+      // 城市潔淨道路與中央廣場鋪面
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+      const plazaMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+      scene.add(makeMesh(new THREE.BoxGeometry(18, 0.12, 16), plazaMat, 5, 0.3, -4, false, true));
+
+      // 環狀道路
+      const roadRing = makeMesh(new THREE.RingGeometry(6.6, 8.3, 32), roadMat, 5, 0.37, -4, false, true);
+      roadRing.rotation.x = -Math.PI / 2;
+      scene.add(roadRing);
+
+      // 垂直森林摩天大樓群
+      const buildingSpecs = [
+        { x: 1.5, z: -9.5, w: 3.4, h: 9.5, d: 3.4, color: 0xf1f5f9 },
+        { x: 7.2, z: -10.0, w: 3.8, h: 12.2, d: 3.4, color: 0xe0f2fe },
+        { x: 12.2, z: -6.8, w: 3.2, h: 8.2, d: 3.2, color: 0xf8fafc },
+        { x: 11.8, z: -1.5, w: 3.0, h: 6.8, d: 3.0, color: 0xecfdf5 }
+      ];
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+
+      buildingSpecs.forEach((b) => {
+        const bMat = new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.4, metalness: 0.1 });
+        scene.add(makeMesh(new THREE.BoxGeometry(b.w, b.h, b.d), bMat, b.x, 0.35 + b.h / 2, b.z));
+
+        // 層層退縮陽台植栽 + 夜間發光窗帶
+        const floors = Math.floor(b.h / 2.2);
+        for (let f = 1; f <= floors; f++) {
+          const fy = 0.35 + f * 2.0;
+          // 窗光帶
+          const winMat = new THREE.MeshStandardMaterial({
+            color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.08, roughness: 0.2
+          });
+          animatedItems.windowMats.push(winMat);
+          scene.add(makeMesh(new THREE.BoxGeometry(b.w + 0.08, 0.45, b.d + 0.08), winMat, b.x, fy, b.z, false, false));
+
+          // 陽台立體綠植
+          if (f % 2 === 1) {
+            scene.add(makeMesh(new THREE.BoxGeometry(b.w + 0.35, 0.32, b.d + 0.35), foliageMat, b.x, fy - 0.38, b.z));
+          }
+        }
+        // 屋頂花園
+        scene.add(makeMesh(new THREE.BoxGeometry(b.w - 0.4, 0.35, b.d - 0.4), foliageMat, b.x, 0.5 + b.h, b.z));
+      });
+
+      // 中央廣場 17 色 SDGs 永續之輪地標雕塑
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(5.2, 2.3, -4.0);
+      scene.add(makeMesh(new THREE.CylinderGeometry(0.45, 0.65, 1.5, 12), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }), 5.2, 1.05, -4.0));
+      SDGS_17.forEach((sdg, i) => {
+        const angle = (i / 17) * Math.PI * 2;
+        const seg = makeMesh(
+          new THREE.BoxGeometry(0.32, 0.42, 0.22),
+          new THREE.MeshStandardMaterial({ color: sdg.color, roughness: 0.3 }),
+          Math.cos(angle) * 1.15, Math.sin(angle) * 1.15, 0
+        );
+        seg.rotation.z = angle;
+        wheelGroup.add(seg);
+      });
+      scene.add(wheelGroup);
+      animatedItems.sdgWheel = wheelGroup;
+
+      // 高架綠色輕軌軌道與電動輕軌列車
+      const railPts = [
+        new THREE.Vector3(-2, 3.2, -13),
+        new THREE.Vector3(14, 3.2, -13),
+        new THREE.Vector3(15.5, 3.2, 2),
+        new THREE.Vector3(-1.5, 3.2, 2.5)
+      ];
+      animatedItems.trainCurve = new THREE.CatmullRomCurve3(railPts, true);
+      const railGeo = new THREE.TubeGeometry(animatedItems.trainCurve, 64, 0.22, 8, true);
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.4 });
+      scene.add(makeMesh(railGeo, railMat, 0, 0, 0, true, false));
+
+      // 輕軌支柱
+      railPts.forEach((p) => {
+        scene.add(makeMesh(new THREE.CylinderGeometry(0.2, 0.25, 3.0, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }), p.x, 1.6, p.z));
+      });
+
+      // 輕軌玻璃雨遮車站
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55, roughness: 0.1 });
+      scene.add(makeMesh(new THREE.BoxGeometry(4.2, 0.15, 2.2), glassMat, 5.5, 4.6, 2.3, false, false));
+
+      // 3 節電動輕軌列車
+      const carMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x059669, emissiveIntensity: 0.3 });
+      for (let i = 0; i < 3; i++) {
+        const car = new THREE.Group();
+        car.add(makeMesh(new THREE.BoxGeometry(0.85, 0.75, 1.85), carMat, 0, 0.5, 0));
+        car.add(makeMesh(new THREE.BoxGeometry(0.88, 0.22, 1.88), stripeMat, 0, 0.55, 0, false, false));
+        scene.add(car);
+        animatedItems.trainCars.push({ mesh: car, offset: i * 0.042 });
+      }
+
+      // 自動駕駛電動接駁巴士（沿環狀道路行駛）
+      const busPts = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        busPts.push(new THREE.Vector3(5 + Math.cos(a) * 7.45, 0.72, -4 + Math.sin(a) * 7.45));
+      }
+      animatedItems.busCurve = new THREE.CatmullRomCurve3(busPts, true);
+      for (let i = 0; i < 2; i++) {
+        const bus = makeMesh(
+          new THREE.BoxGeometry(0.75, 0.65, 1.35),
+          new THREE.MeshStandardMaterial({ color: i === 0 ? 0x0ea5e9 : 0x14b8a6, roughness: 0.3 })
+        );
+        scene.add(bus);
+        animatedItems.buses.push({ mesh: bus, offset: i * 0.5 });
+      }
+    }
+
+    // =========================================================================
+    // 7. 分區三：智慧垂直農場與循環經濟樞紐（SDG 2、12）
+    // =========================================================================
+    function buildZone3FarmAndRecycle() {
+      // 透明玻璃帷幕多層垂直水耕溫室塔
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe, transparent: true, opacity: 0.38, roughness: 0.1, metalness: 0.15
+      });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+      scene.add(makeMesh(new THREE.CylinderGeometry(3.1, 3.1, 6.8, 12), glassMat, -12.5, 3.7, 7.5, false, false));
+      scene.add(makeMesh(new THREE.CylinderGeometry(3.25, 3.25, 0.35, 12), frameMat, -12.5, 7.2, 7.5));
+      scene.add(makeMesh(new THREE.CylinderGeometry(3.3, 3.3, 0.4, 12), frameMat, -12.5, 0.45, 7.5));
+
+      // 內部多層慢速旋轉植物栽培架 + 植物生長燈
+      for (let l = 0; l < 4; l++) {
+        const rack = new THREE.Group();
+        rack.position.set(-12.5, 1.3 + l * 1.45, 7.5);
+        rack.add(makeMesh(new THREE.CylinderGeometry(2.3, 2.3, 0.18, 12), frameMat));
+        // 栽培蔬菜群
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          rack.add(makeMesh(
+            new THREE.SphereGeometry(0.42, 8, 8),
+            new THREE.MeshStandardMaterial({ color: l % 2 === 0 ? 0x22c55e : 0x84cc16, roughness: 0.7 }),
+            Math.cos(a) * 1.4, 0.32, Math.sin(a) * 1.4
+          ));
+        }
+        // 紫/暖白植物生長燈環
+        const lightMat = new THREE.MeshStandardMaterial({
+          color: 0xc084fc, emissive: 0xa855f7, emissiveIntensity: 0.65
+        });
+        animatedItems.farmLightMats.push(lightMat);
+        rack.add(makeMesh(new THREE.TorusGeometry(1.7, 0.07, 6, 16), lightMat, 0, 0.85, 0, false, false));
+        rack.children[rack.children.length - 1].rotation.x = Math.PI / 2;
+
+        scene.add(rack);
+        animatedItems.farmRacks.push(rack);
+      }
+
+      // 資源循環再生中心 + 動態輸送帶
+      const hubMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 });
+      scene.add(makeMesh(new THREE.BoxGeometry(3.8, 2.8, 3.6), hubMat, -6.5, 1.7, 12.2));
+      scene.add(makeMesh(new THREE.BoxGeometry(4.0, 0.3, 3.8), new THREE.MeshStandardMaterial({ color: 0x0d9488 }), -6.5, 3.2, 12.2));
+
+      // 輸送帶基座
+      scene.add(makeMesh(new THREE.BoxGeometry(6.8, 0.45, 1.15), new THREE.MeshStandardMaterial({ color: 0x334155 }), -11.5, 0.65, 12.8));
+
+      // 輸送帶上的可回收資源方塊（塑膠藍、玻璃綠、金屬銀、生質黃）
+      const blockColors = [0x3b82f6, 0x10b981, 0x94a3b8, 0xf59e0b];
+      for (let i = 0; i < 6; i++) {
+        const blk = makeMesh(
+          new THREE.BoxGeometry(0.5, 0.5, 0.5),
+          new THREE.MeshStandardMaterial({ color: blockColors[i % 4], roughness: 0.35 }),
+          -14.5 + i * 1.1, 1.15, 12.8
+        );
+        scene.add(blk);
+        animatedItems.conveyorBlocks.push({ mesh: blk, progress: i / 6 });
+      }
+
+      // 2 台環保物流無人機
+      for (let i = 0; i < 2; i++) {
+        const drone = new THREE.Group();
+        drone.add(makeMesh(new THREE.BoxGeometry(0.55, 0.18, 0.55), new THREE.MeshStandardMaterial({ color: 0xffffff })));
+        drone.add(makeMesh(new THREE.BoxGeometry(0.32, 0.25, 0.32), new THREE.MeshStandardMaterial({ color: 0x10b981 }), 0, -0.2, 0));
+        scene.add(drone);
+        animatedItems.drones.push({ mesh: drone, phase: i * Math.PI, radius: 4.5 + i * 1.5 });
+      }
+    }
+
+    // =========================================================================
+    // 8. 分區四：淨水再生與濕地生態公園（SDG 6、14、15）
+    // =========================================================================
+    function buildZone4Wetland() {
+      // 蜿蜒立體河流與濕地港灣水面
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.15,
+        roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.88
+      });
+      const waterGeo = new THREE.BoxGeometry(13.5, 0.32, 13.5);
+      animatedItems.waterMesh = makeMesh(waterGeo, waterMat, 11.2, 0.24, 11.2, false, true);
+      scene.add(animatedItems.waterMesh);
+
+      // 現代化圓形淨水廠與旋轉刮泥沉澱池
+      const tankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+      scene.add(makeMesh(new THREE.CylinderGeometry(2.6, 2.8, 1.4, 20), tankMat, 7.2, 1.0, 6.2));
+      scene.add(makeMesh(new THREE.CylinderGeometry(2.3, 2.3, 1.45, 20), waterMat, 7.2, 1.02, 6.2, false, false));
+
+      const arm = new THREE.Group();
+      arm.position.set(7.2, 1.8, 6.2);
+      arm.add(makeMesh(new THREE.BoxGeometry(4.4, 0.16, 0.26), new THREE.MeshStandardMaterial({ color: 0x0284c7 }), 0, 0, 0));
+      scene.add(arm);
+      animatedItems.clarifierArm = arm;
+
+      // 淨水脈衝特效環（平時隱藏，點擊王研究員互動啟動）
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, side: THREE.DoubleSide });
+      animatedItems.waterRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.1, 32), ringMat);
+      animatedItems.waterRing.rotation.x = -Math.PI / 2;
+      animatedItems.waterRing.position.set(7.2, 1.9, 6.2);
+      scene.add(animatedItems.waterRing);
+
+      // 太陽能電動渡輪
+      const ferry = new THREE.Group();
+      ferry.add(makeMesh(new THREE.BoxGeometry(1.1, 0.35, 2.1), new THREE.MeshStandardMaterial({ color: 0xffffff }), 0, 0.2, 0));
+      ferry.add(makeMesh(new THREE.BoxGeometry(0.95, 0.08, 1.5), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.6 }), 0, 0.68, 0));
+      ferry.position.set(12.5, 0.42, 12.5);
+      scene.add(ferry);
+      animatedItems.ferry = ferry;
+
+      // 生態木棧道與蓮葉浮島
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+      scene.add(makeMesh(new THREE.BoxGeometry(5.5, 0.14, 1.1), woodMat, 9.5, 0.52, 11.5));
+      for (let i = 0; i < 6; i++) {
+        scene.add(makeMesh(
+          new THREE.CylinderGeometry(0.55, 0.55, 0.08, 10),
+          new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.7 }),
+          14.5 - (i % 3) * 1.4, 0.42, 7.5 + Math.floor(i / 3) * 1.6, false, false
+        ));
+      }
+
+      // 濕地樹木
+      createTree(16.2, 0.25, 5.2, 1.15, 0x16a34a);
+      createTree(17.0, 0.25, 8.2, 0.95, 0x22c55e);
+      createTree(5.2, 0.25, 16.5, 1.1, 0x15803d);
+
+      // 動態飛翔的白鷺／小鳥群
+      for (let i = 0; i < 5; i++) {
+        const bird = new THREE.Group();
+        const wingL = makeMesh(new THREE.BoxGeometry(0.45, 0.05, 0.18), new THREE.MeshStandardMaterial({ color: 0xffffff }), -0.22, 0, 0, false, false);
+        const wingR = makeMesh(new THREE.BoxGeometry(0.45, 0.05, 0.18), new THREE.MeshStandardMaterial({ color: 0xffffff }), 0.22, 0, 0, false, false);
+        bird.add(wingL, wingR);
+        scene.add(bird);
+        animatedItems.birds.push({ group: bird, wingL, wingR, angle: i * 1.25, radius: 4.5 + (i % 2) * 2.2, height: 5.5 + (i % 3) * 1.1 });
+      }
+    }
+
+    // =========================================================================
+    // 9. 分區五：全齡共融永續社區與學園（SDG 3、4、5、10、17）
+    // =========================================================================
+    function buildZone5Campus() {
+      const timberMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55 });
+
+      // 木質與玻璃共構永續圖書館與社區共學館
+      scene.add(makeMesh(new THREE.BoxGeometry(5.6, 2.6, 3.8), wallMat, 0, 1.6, 11.5));
+      scene.add(makeMesh(new THREE.BoxGeometry(4.6, 1.6, 3.9), glassMat, 0, 1.5, 11.5, false, false));
+      // 溫潤木質斜屋頂
+      const roof = makeMesh(new THREE.BoxGeometry(6.4, 0.32, 4.6), timberMat, 0, 3.15, 11.5);
+      roof.rotation.x = 0.12;
+      scene.add(roof);
+
+      // 無障礙坡道
+      const ramp = makeMesh(new THREE.BoxGeometry(2.6, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }), -3.6, 0.65, 12.8);
+      ramp.rotation.z = 0.18;
+      scene.add(ramp);
+
+      // 太陽能公共自行車租借站
+      scene.add(makeMesh(new THREE.BoxGeometry(2.8, 0.12, 1.2), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }), 3.2, 1.85, 13.8));
+      scene.add(makeMesh(new THREE.CylinderGeometry(0.08, 0.08, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }), 2.2, 1.05, 13.8));
+      scene.add(makeMesh(new THREE.CylinderGeometry(0.08, 0.08, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }), 4.2, 1.05, 13.8));
+
+      // 學園周圍樹木
+      createTree(-3.8, 0.25, 15.6, 1.0, 0x22c55e);
+      createTree(3.6, 0.25, 16.2, 0.9, 0x4ade80);
+    }
+
+    // =========================================================================
+    // 10. 場景內 4 座 3D 即時動態顯示器（CanvasTexture，250ms 節流更新）
+    // =========================================================================
+    function build3DDisplays() {
+      const specs = [
+        { id: 'esg', title: '城市淨零與 ESG 總戰情看板', pos: [1.2, 2.7, -0.2], rotY: 0.35, camPos: [3.2, 3.5, 4.8] },
+        { id: 'energy', title: '綠能發電即時監控屏', pos: [-6.5, 4.4, -7.2], rotY: 0.6, camPos: [-2.8, 5.2, -3.5] },
+        { id: 'water', title: '水質再生與生態監測器', pos: [6.2, 2.5, 10.2], rotY: -0.45, camPos: [3.5, 3.4, 14.5] },
+        { id: 'farm', title: '循環經濟與糧食自給儀表板', pos: [-8.2, 2.5, 8.2], rotY: 0.55, camPos: [-4.5, 3.4, 12.2] }
+      ];
+
+      specs.forEach((s) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 320;
+        const ctx = canvas.getContext('2d');
+        const tex = new THREE.CanvasTexture(canvas);
+
+        const group = new THREE.Group();
+        group.position.set(...s.pos);
+        group.rotation.y = s.rotY;
+
+        // 螢幕支架與外框
+        group.add(makeMesh(new THREE.CylinderGeometry(0.12, 0.18, 1.8, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }), 0, -1.5, 0));
+        group.add(makeMesh(new THREE.BoxGeometry(3.2, 2.05, 0.16), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 }), 0, 0, 0));
+
+        // 螢幕本體（可點擊）
+        const screenMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.0, 1.85),
+          new THREE.MeshBasicMaterial({ map: tex })
+        );
+        screenMesh.position.z = 0.09;
+        screenMesh.userData = { type: 'display', id: s.id, title: s.title, pos: s.pos, camPos: s.camPos };
+        group.add(screenMesh);
+        interactiveObjects.push(screenMesh);
+
+        scene.add(group);
+        displays.push({ id: s.id, canvas, ctx, tex, tick: 0 });
+      });
+    }
+
+    function update3DDisplays() {
+      const m = state.metrics;
+      displays.forEach((d) => {
+        d.tick++;
+        const ctx = d.ctx;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, 512, 320);
+
+        // 頂部標題條
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, 512, 54);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 22px "Noto Sans TC", sans-serif';
+
+        if (d.id === 'esg') {
+          ctx.fillText('🌍 城市淨零與 ESG 總戰情看板', 20, 36);
+          ctx.fillStyle = '#34d399';
+          ctx.font = 'bold 46px sans-serif';
+          ctx.fillText(`${m.score} 分`, 24, 125);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '18px "Noto Sans TC", sans-serif';
+          ctx.fillText(`淨零碳排達標進度：${m.netZero}%`, 24, 165);
+          // 進度條
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(24, 180, 464, 20);
+          ctx.fillStyle = '#10b981';
+          ctx.fillRect(24, 180, (464 * m.netZero) / 100, 20);
+          // 動態碳排曲線
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          for (let i = 0; i < 16; i++) {
+            const x = 24 + i * 30;
+            const y = 275 - Math.sin(d.tick * 0.2 + i * 0.5) * 16 - (m.netZero * 0.35);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        } else if (d.id === 'energy') {
+          ctx.fillText('⚡ 綠能發電即時監控屏', 20, 36);
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = 'bold 30px sans-serif';
+          ctx.fillText(`風力 ${m.windMW} MW`, 24, 115);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText(`太陽能 ${m.solarMW} MW`, 260, 115);
+          ctx.fillStyle = '#34d399';
+          ctx.font = '22px "Noto Sans TC", sans-serif';
+          ctx.fillText(`儲能電池 BESS 電量：${m.bessPct}%`, 24, 165);
+          // 發電波形
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          for (let i = 0; i < 24; i++) {
+            const x = 24 + i * 20;
+            const y = 245 + Math.sin(d.tick * 0.35 + i * 0.6) * (15 + state.wind * 0.2);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        } else if (d.id === 'water') {
+          ctx.fillText('💧 水質再生與生態監測器', 20, 36);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 34px sans-serif';
+          ctx.fillText(`水質淨化 ${m.waterPure}%`, 24, 120);
+          ctx.fillStyle = '#4ade80';
+          ctx.font = 'bold 28px sans-serif';
+          ctx.fillText(`AQI：${m.aqi} (優良)`, 24, 175);
+          ctx.fillStyle = '#a7f3d0';
+          ctx.font = '22px "Noto Sans TC", sans-serif';
+          ctx.fillText(`濕地物種多樣性指數：${m.biodiversity} / 100`, 24, 230);
+        } else if (d.id === 'farm') {
+          ctx.fillText('♻️ 循環經濟與糧食自給儀表板', 20, 36);
+          ctx.fillStyle = '#a3e635';
+          ctx.font = 'bold 34px sans-serif';
+          ctx.fillText(`回收再利用率 ${m.recycleRate}%`, 24, 120);
+          ctx.fillStyle = '#c084fc';
+          ctx.font = '26px "Noto Sans TC", sans-serif';
+          ctx.fillText(`水耕日產量：${m.foodYield} kg`, 24, 175);
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '22px "Noto Sans TC", sans-serif';
+          ctx.fillText(`剩食減量達標：-${Math.round(m.recycleRate * 0.72)}%`, 24, 230);
+        }
+        d.tex.needsUpdate = true;
+      });
+    }
+
+    // =========================================================================
+    // 11. 5 位多部件擬真可互動 3D 人物
+    // =========================================================================
+    const CHARACTER_DATA = [
+      {
+        id: 'lin', name: '林能源博士', role: '綠能工程師｜SDG 7、13', avatar: '⚡',
+        pos: [-8.2, 2.3, -10.5], shirt: 0xf59e0b, hat: 0xfef08a,
+        speech: '歡迎來到淨零綠能高地！我們透過三座大型風力發電機與追日太陽能陣列，搭配智慧儲能電池站（BESS），讓城市在無風無日照時也能穩定供電。',
+        actionLabel: '⚡ 啟動滿載綠電測試',
+        actionFn: () => {
+          state.boostWind = 1.6;
+          showToast('⚡ 已啟動滿載綠電測試！風機加速與儲能光柱滿載中');
+          gsap.to(state, { boostWind: 0, duration: 8, ease: 'power1.inOut' });
+        }
+      },
+      {
+        id: 'chang', name: '張建築師', role: '永續都市規劃師｜SDG 9、11', avatar: '🏙️',
+        pos: [2.8, 0.35, -1.8], shirt: 0x0ea5e9, hat: 0x1e293b,
+        speech: '垂直森林大樓能降低都市熱島效應並吸收二氧化碳；結合高架電動輕軌與自動駕駛接駁巴士，讓市民輕鬆享有低碳便捷的綠色移動生活。',
+        actionLabel: '🚆 加密輕軌與電動巴士班次',
+        actionFn: () => {
+          state.boostTransit = 1.8;
+          showToast('🚆 大眾運輸已加密班次！輕軌與電動巴士高速運轉中');
+          gsap.to(state, { boostTransit: 0, duration: 8, ease: 'power1.inOut' });
+        }
+      },
+      {
+        id: 'chen', name: '陳農藝師', role: '垂直農場與循環專家｜SDG 2、12', avatar: '🌱',
+        pos: [-8.5, 0.35, 10.2], shirt: 0x16a34a, hat: 0x854d0e,
+        speech: '我們的玻璃水耕溫室塔可節省 90% 用水量，並就近供應新鮮蔬果；旁邊的資源循環樞紐更透過智慧分類輸送帶與無人機，落實零廢棄循環經濟！',
+        actionLabel: '🌱 啟動智慧收成與加速分類',
+        actionFn: () => {
+          state.boostFarm = 2.0;
+          showToast('🌱 智慧收成與分類系統加速運轉！生長燈功率提升');
+          gsap.to(state, { boostFarm: 0, duration: 8, ease: 'power1.inOut' });
+        }
+      },
+      {
+        id: 'wang', name: '王研究員', role: '水文生態學家｜SDG 6、14、15', avatar: '💧',
+        pos: [9.5, 0.58, 11.5], shirt: 0x0284c7, hat: 0x0f172a,
+        speech: '圓形淨水廠將生活廢水淨化再生後排入濕地公園，不僅恢復清澈水質，也吸引白鷺與水生植物重返棲地，守護陸域與水域的生物多樣性。',
+        actionLabel: '💧 啟動生態淨水脈衝',
+        actionFn: () => {
+          state.boostWater = 1.0;
+          showToast('💧 生態淨水脈衝啟動！水質淨化光環與候鳥盤旋中');
+          gsap.fromTo(animatedItems.waterRing.scale, { x: 0.4, y: 0.4, z: 0.4 }, { x: 2.2, y: 2.2, z: 2.2, duration: 2.2, repeat: 2 });
+          gsap.fromTo(animatedItems.waterRing.material, { opacity: 0.9 }, { opacity: 0, duration: 2.2, repeat: 2 });
+          gsap.to(state, { boostWater: 0, duration: 7 });
+        }
+      },
+      {
+        id: 'mei', name: '小美導覽員', role: '永續教育與共融大使｜SDG 3、4、5、10、17', avatar: '📚',
+        pos: [0.2, 0.35, 14.5], shirt: 0xec4899, hat: 0x431407,
+        speech: '永續城市的核心是「人」！全齡共融學園提供無障礙空間、終身學習圖書館與公共自行車，串聯全球夥伴共同實踐 17 項 SDGs 永續目標。',
+        actionLabel: '🌈 開啟 SDGs 17 目標全景對照表',
+        actionFn: () => openSdgModal()
+      }
+    ];
+
+    function buildCharacters() {
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 });
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+
+      CHARACTER_DATA.forEach((c) => {
+        const group = new THREE.Group();
+        group.position.set(...c.pos);
+
+        // 腿部
+        group.add(makeMesh(new THREE.CylinderGeometry(0.1, 0.1, 0.55, 8), legMat, -0.14, 0.28, 0));
+        group.add(makeMesh(new THREE.CylinderGeometry(0.1, 0.1, 0.55, 8), legMat, 0.14, 0.28, 0));
+
+        // 身體服裝
+        const shirtMat = new THREE.MeshStandardMaterial({ color: c.shirt, roughness: 0.5 });
+        group.add(makeMesh(new THREE.CylinderGeometry(0.24, 0.28, 0.68, 10), shirtMat, 0, 0.85, 0));
+
+        // 左右手臂（可動）
+        const armL = makeMesh(new THREE.CylinderGeometry(0.08, 0.08, 0.52, 8), shirtMat, -0.32, 0.88, 0);
+        const armR = makeMesh(new THREE.CylinderGeometry(0.08, 0.08, 0.52, 8), shirtMat, 0.32, 0.88, 0);
+        group.add(armL, armR);
+
+        // 手持平板/道具
+        armL.add(makeMesh(new THREE.BoxGeometry(0.22, 0.28, 0.05), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.4 }), 0, -0.22, 0.12));
+
+        // 頭部與髮型/安全帽
+        group.add(makeMesh(new THREE.SphereGeometry(0.25, 12, 12), skinMat, 0, 1.42, 0));
+        group.add(makeMesh(new THREE.SphereGeometry(0.27, 12, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: c.hat }), 0, 1.47, 0));
+
+        // 頭頂懸浮柔和光標提示
+        const beacon = makeMesh(
+          new THREE.OctahedronGeometry(0.18, 0),
+          new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.85 }),
+          0, 2.15, 0, false, false
+        );
+        group.add(beacon);
+
+        // 隱形點擊感應盒（擴大觸控與點擊區域）
+        const hitBox = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.75, 0.75, 2.5, 8),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.y = 1.25;
+        hitBox.userData = { type: 'character', data: c, group, armR };
+        group.add(hitBox);
+        interactiveObjects.push(hitBox);
+
+        scene.add(group);
+        animatedItems.characters.push({ group, beacon, baseY: c.pos[1], phase: Math.random() * 6 });
+      });
+    }
+
+    // =========================================================================
+    // 12. 蓬鬆雲朵、降雨粒子與慶祝彩帶粒子
+    // =========================================================================
+    function buildAtmosphereAndParticles() {
+      // 低多邊形雲朵
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+      for (let i = 0; i < 6; i++) {
+        const cloud = new THREE.Group();
+        cloud.add(makeMesh(new THREE.DodecahedronGeometry(1.5, 0), cloudMat, 0, 0, 0, false, false));
+        cloud.add(makeMesh(new THREE.DodecahedronGeometry(1.1, 0), cloudMat, 1.2, -0.2, 0.3, false, false));
+        cloud.add(makeMesh(new THREE.DodecahedronGeometry(1.1, 0), cloudMat, -1.2, -0.25, -0.2, false, false));
+        cloud.position.set(-24 + i * 9.5, 16 + (i % 3) * 2.2, -16 + (i % 4) * 10);
+        scene.add(cloud);
+        animatedItems.clouds.push(cloud);
+      }
+
+      // 降雨粒子系統
+      const rainCount = 600;
+      const rainPos = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rainPos[i * 3] = (Math.random() - 0.5) * 44;
+        rainPos[i * 3 + 1] = Math.random() * 26;
+        rainPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
+      }
+      const rainGeo = new THREE.BufferGeometry();
+      rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+      const rainMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.22, transparent: true, opacity: 0.75 });
+      animatedItems.rainSystem = new THREE.Points(rainGeo, rainMat);
+      animatedItems.rainSystem.visible = false;
+      scene.add(animatedItems.rainSystem);
+
+      // 任務完成永續彩帶粒子
+      const cCount = 160;
+      const cPos = new Float32Array(cCount * 3);
+      const cColors = new Float32Array(cCount * 3);
+      const palette = [0x10b981, 0x38bdf8, 0xfbbf24, 0xec4899, 0xa855f7];
+      for (let i = 0; i < cCount; i++) {
+        cPos[i * 3] = 0; cPos[i * 3 + 1] = -50; cPos[i * 3 + 2] = 0;
+        const col = new THREE.Color(palette[i % palette.length]);
+        cColors[i * 3] = col.r; cColors[i * 3 + 1] = col.g; cColors[i * 3 + 2] = col.b;
+        animatedItems.confettiVelocities.push({ vx: 0, vy: 0, vz: 0 });
+      }
+      const cGeo = new THREE.BufferGeometry();
+      cGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
+      cGeo.setAttribute('color', new THREE.BufferAttribute(cColors, 3));
+      animatedItems.confettiSystem = new THREE.Points(cGeo, new THREE.PointsMaterial({ size: 0.45, vertexColors: true }));
+      animatedItems.confettiSystem.visible = false;
+      scene.add(animatedItems.confettiSystem);
+    }
+
+    function triggerConfetti() {
+      const pos = animatedItems.confettiSystem.geometry.attributes.position.array;
+      for (let i = 0; i < animatedItems.confettiVelocities.length; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 14;
+        pos[i * 3 + 1] = 10 + Math.random() * 6;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * 14;
+        animatedItems.confettiVelocities[i] = {
+          vx: (Math.random() - 0.5) * 0.14,
+          vy: 0.08 + Math.random() * 0.14,
+          vz: (Math.random() - 0.5) * 0.14
+        };
+      }
+      animatedItems.confettiSystem.geometry.attributes.position.needsUpdate = true;
+      animatedItems.confettiSystem.visible = true;
+      animatedItems.confettiActive = true;
+      audioSys.playCelebration();
+      setTimeout(() => {
+        animatedItems.confettiActive = false;
+        animatedItems.confettiSystem.visible = false;
+      }, 4200);
+    }
+
+    // =========================================================================
+    // 13. 滑鼠與觸控點擊 Raycaster（區分拖曳與點擊）
+    // =========================================================================
+    function setupPointerInteraction(domElement) {
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let downX = 0, downY = 0;
+
+      domElement.addEventListener('pointerdown', (e) => {
+        downX = e.clientX;
+        downY = e.clientY;
+      });
+
+      domElement.addEventListener('pointerup', (e) => {
+        const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (dist > 8) return; // 拖曳不觸發點擊
+
+        const rect = domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+
+        const hits = raycaster.intersectObjects(interactiveObjects, false);
+        if (hits.length > 0) {
+          const obj = hits[0].object.userData;
+          if (obj.type === 'character') {
+            interactWithCharacter(obj);
+          } else if (obj.type === 'display') {
+            interactWithDisplay(obj);
+          }
+        }
+      });
+    }
+
+    function interactWithCharacter(obj) {
+      const c = obj.data;
+      audioSys.playCharacter();
+
+      // GSAP 平滑飛近人物
+      gsap.to(camera.position, {
+        x: c.pos[0] + 4.8, y: c.pos[1] + 3.6, z: c.pos[2] + 5.8,
+        duration: 1.25, ease: 'power2.inOut'
+      });
+      gsap.to(controls.target, {
+        x: c.pos[0], y: c.pos[1] + 1.2, z: c.pos[2],
+        duration: 1.25, ease: 'power2.inOut'
+      });
+
+      // 人物跳躍與揮手動畫
+      gsap.fromTo(obj.group.position, { y: c.pos[1] }, { y: c.pos[1] + 0.55, duration: 0.25, yoyo: true, repeat: 3, ease: 'power1.out' });
+      gsap.fromTo(obj.armR.rotation, { z: 0 }, { z: 2.4, duration: 0.2, yoyo: true, repeat: 5 });
+
+      // 開啟專屬對話面板
+      openInfoCard(c.avatar, c.name, c.role, `<p>${c.speech}</p>`, [
+        { label: c.actionLabel, primary: true, onClick: c.actionFn }
+      ]);
+
+      if (state.ttsEnabled) speakText(`${c.name}說：${c.speech}`);
+
+      // 更新任務追蹤
+      state.talkedCharacters.add(c.id);
+      checkQuests();
+    }
+
+    function interactWithDisplay(obj) {
+      audioSys.playClick();
+      gsap.to(camera.position, { x: obj.camPos[0], y: obj.camPos[1], z: obj.camPos[2], duration: 1.1, ease: 'power2.inOut' });
+      gsap.to(controls.target, { x: obj.pos[0], y: obj.pos[1], z: obj.pos[2], duration: 1.1, ease: 'power2.inOut' });
+      openInfoCard('📊', obj.title, '3D 即時數據監控看板', `<p>此看板透過即時 CanvasTexture 呈現城市數據，您可以調整左側「政策模擬」拉桿，即時觀察 3D 螢幕數值與波形變化！</p>`, [
+        { label: '🌐 回到全景視角', primary: false, onClick: resetOverview }
+      ]);
+    }
+
+    // =========================================================================
+    // 14. 鏡頭切換與 UI 控制邏輯
+    // =========================================================================
+    function flyToZone(zoneKey) {
+      const z = ZONES[zoneKey];
+      if (!z) return;
+      audioSys.playClick();
+      gsap.to(camera.position, { x: z.pos[0], y: z.pos[1], z: z.pos[2], duration: 1.3, ease: 'power2.inOut' });
+      gsap.to(controls.target, { x: z.target[0], y: z.target[1], z: z.target[2], duration: 1.3, ease: 'power2.inOut' });
+
+      document.querySelectorAll('.zone-btn').forEach((btn) => {
+        const active = btn.dataset.zone === zoneKey;
+        btn.className = active
+          ? 'zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-emerald-600 text-white shadow-sm transition'
+          : 'zone-btn px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-white/80 transition';
+      });
+    }
+
+    function resetOverview() {
+      closeInfoCard();
+      flyToZone('overview');
+    }
+
+    function cycleTimeOfDay() {
+      state.timeIndex = (state.timeIndex + 1) % TIME_MODES.length;
+      const mode = TIME_MODES[state.timeIndex];
+      audioSys.playClick();
+
+      document.getElementById('icon-time').textContent = mode.icon;
+      document.getElementById('label-time').textContent = mode.name;
+
+      const skyCol = new THREE.Color(mode.sky);
+      gsap.to(scene.background, { r: skyCol.r, g: skyCol.g, b: skyCol.b, duration: 1.2 });
+      gsap.to(scene.fog.color, { r: skyCol.r, g: skyCol.g, b: skyCol.b, duration: 1.2 });
+      gsap.to(sunLight.position, { x: mode.sunPos[0], y: mode.sunPos[1], z: mode.sunPos[2], duration: 1.2 });
+      gsap.to(sunLight, { intensity: mode.sunInt, duration: 1.2 });
+      gsap.to(hemiLight, { intensity: mode.ambInt, duration: 1.2 });
+      sunLight.color.setHex(mode.sunColor);
+
+      animatedItems.windowMats.forEach((mat) => {
+        gsap.to(mat, { emissiveIntensity: mode.nightGlow, duration: 1.0 });
+      });
+
+      if (state.timeIndex === 2) {
+        state.visitedNight = true;
+        checkQuests();
+      }
+      showToast(`${mode.icon} 已切換至「${mode.name}」模式`);
+    }
+
+    function cycleWeather() {
+      state.weatherIndex = (state.weatherIndex + 1) % WEATHER_MODES.length;
+      const w = WEATHER_MODES[state.weatherIndex];
+      audioSys.playClick();
+
+      document.getElementById('icon-weather').textContent = w.icon;
+      document.getElementById('label-weather').textContent = w.name;
+      animatedItems.rainSystem.visible = w.rain;
+      audioSys.updateAmbience();
+      recalcMetrics();
+      showToast(`${w.icon} 天氣切換為「${w.name}」`);
+    }
+
+    async function toggleAudio() {
+      if (!state.audioInitialized) await audioSys.init();
+      state.audioEnabled = !state.audioEnabled;
+      document.getElementById('icon-audio').textContent = state.audioEnabled ? '🔊' : '🔇';
+      audioSys.updateAmbience();
+      if (state.audioEnabled) audioSys.playClick();
+      showToast(state.audioEnabled ? '🔊 Tone.js 環境聲景與音效已開啟' : '🔇 音效已靜音');
+    }
+
+    function toggleTTS() {
+      state.ttsEnabled = !state.ttsEnabled;
+      document.getElementById('btn-tts').classList.toggle('bg-emerald-100', state.ttsEnabled);
+      document.getElementById('btn-tts').classList.toggle('text-emerald-700', state.ttsEnabled);
+      if (!state.ttsEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      showToast(state.ttsEnabled ? '🗣️ 中文語音導覽已開啟' : '🗣️ 語音導覽已關閉');
+    }
+
+    function speakText(text) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'zh-TW';
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function toggleDrawer(name) {
+      audioSys.playClick();
+      const sim = document.getElementById('drawer-sim');
+      const quest = document.getElementById('drawer-quest');
+      if (name === 'sim') {
+        quest.classList.add('hidden');
+        quest.classList.remove('flex');
+        sim.classList.toggle('hidden');
+        sim.classList.toggle('flex');
+      } else {
+        sim.classList.add('hidden');
+        sim.classList.remove('flex');
+        quest.classList.toggle('hidden');
+        quest.classList.toggle('flex');
+      }
+    }
+
+    function openInfoCard(avatar, title, subtitle, htmlBody, actions = []) {
+      document.getElementById('card-avatar').textContent = avatar;
+      document.getElementById('card-title').textContent = title;
+      document.getElementById('card-subtitle').textContent = subtitle;
+      document.getElementById('card-body').innerHTML = htmlBody;
+      const actEl = document.getElementById('card-actions');
+      actEl.innerHTML = '';
+      actions.forEach((a) => {
+        const btn = document.createElement('button');
+        btn.textContent = a.label;
+        btn.className = a.primary
+          ? 'w-full py-2 px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-sm transition active:scale-95'
+          : 'w-full py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition';
+        btn.onclick = () => { audioSys.playClick(); a.onClick(); };
+        actEl.appendChild(btn);
+      });
+      const card = document.getElementById('info-card');
+      card.classList.remove('hidden');
+      card.classList.add('flex');
+    }
+
+    function closeInfoCard() {
+      const card = document.getElementById('info-card');
+      card.classList.add('hidden');
+      card.classList.remove('flex');
+    }
+
+    function openSdgModal() {
+      audioSys.playClick();
+      const grid = document.getElementById('sdg-grid');
+      if (!grid.innerHTML) {
+        SDGS_17.forEach((s) => {
+          const div = document.createElement('button');
+          div.className = 'p-2.5 rounded-2xl text-left text-white shadow-sm hover:scale-[1.02] transition flex flex-col justify-between min-h-[74px]';
+          div.style.backgroundColor = s.color;
+          div.innerHTML = `<span class="text-[11px] font-black opacity-90">SDG ${s.n}</span><span class="text-xs font-bold leading-snug">${s.name}</span>`;
+          div.onclick = () => {
+            closeSdgModal();
+            flyToZone(s.zone);
+            showToast(`🌈 已飛往 SDG ${s.n}「${s.name}」對應分區`);
+          };
+          grid.appendChild(div);
+        });
+      }
+      const modal = document.getElementById('sdg-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSdgModal() {
+      const modal = document.getElementById('sdg-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('opacity-0'), 2800);
+    }
+
+    // =========================================================================
+    // 15. 模擬拉桿計算與任務系統
+    // =========================================================================
+    function onSliderChange() {
+      state.wind = Number(document.getElementById('slider-wind').value);
+      state.solar = Number(document.getElementById('slider-solar').value);
+      state.transit = Number(document.getElementById('slider-transit').value);
+      state.recycle = Number(document.getElementById('slider-recycle').value);
+
+      document.getElementById('val-wind').textContent = `${state.wind}%`;
+      document.getElementById('val-solar').textContent = `${state.solar}%`;
+      document.getElementById('val-transit').textContent = `${state.transit}%`;
+      document.getElementById('val-recycle').textContent = `${state.recycle}%`;
+
+      recalcMetrics();
+      checkQuests();
+    }
+
+    function recalcMetrics() {
+      const wAdd = WEATHER_MODES[state.weatherIndex].windAdd;
+      const effWind = Math.min(100, state.wind + wAdd);
+      const greenRatio = Math.min(100, Math.round(effWind * 0.52 + state.solar * 0.52));
+      const netZero = Math.min(100, Math.round(greenRatio * 0.45 + state.transit * 0.3 + state.recycle * 0.25));
+      const score = Math.min(100, Math.round((greenRatio + netZero + state.transit + state.recycle) / 4));
+      const aqi = Math.max(8, Math.round(52 - (state.transit * 0.22 + state.recycle * 0.18)));
+
+      state.metrics = {
+        score,
+        netZero,
+        greenRatio,
+        aqi,
+        windMW: Math.round(effWind * 1.85),
+        solarMW: Math.round(state.solar * 1.35),
+        bessPct: Math.min(100, Math.round(50 + greenRatio * 0.5)),
+        waterPure: (90 + state.recycle * 0.095).toFixed(1),
+        biodiversity: Math.min(100, Math.round(70 + state.recycle * 0.28)),
+        recycleRate: state.recycle,
+        foodYield: Math.round(240 + state.recycle * 2.4 + state.solar * 0.8)
+      };
+
+      // 更新頂部 HUD
+      document.getElementById('hud-score').textContent = score;
+      document.getElementById('hud-netzero').textContent = `${netZero}%`;
+      document.getElementById('hud-green').textContent = `${greenRatio}%`;
+      document.getElementById('hud-aqi').textContent = `${aqi} ${aqi <= 35 ? '優' : '良'}`;
+
+      // 連動太陽能板傾角
+      const tilt = 0.15 + (state.solar / 100) * 0.45;
+      animatedItems.solarPanels.forEach((p) => { p.rotation.x = tilt; });
+    }
+
+    function checkQuests() {
+      const m = state.metrics;
+      let newlyCompleted = false;
+
+      const checks = {
+        green90: m.greenRatio >= 90,
+        netzero: m.netZero >= 95,
+        talk5: state.talkedCharacters.size >= 5,
+        night: state.visitedNight
+      };
+
+      state.quests.forEach((q) => {
+        if (!q.done && checks[q.id]) {
+          q.done = true;
+          newlyCompleted = true;
+          showToast(`🎉 任務完成：${q.title}`);
+        }
+      });
+
+      if (newlyCompleted) triggerConfetti();
+      renderQuests();
+    }
+
+    function renderQuests() {
+      const list = document.getElementById('quest-list');
+      const doneCount = state.quests.filter((q) => q.done).length;
+      document.getElementById('quest-badge').textContent = `${doneCount}/${state.quests.length}`;
+
+      list.innerHTML = state.quests.map((q) => `
+        <div class="p-2 rounded-xl border ${q.done ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-white/70 border-slate-200 text-slate-700'} flex items-center gap-2">
+          <span class="text-sm">${q.done ? '✅' : '⬜'}</span>
+          <span class="${q.done ? 'line-through font-bold' : 'font-medium'}">${q.title}</span>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 16. 主動畫迴圈（60fps 流暢運轉 + 250ms 節流更新 3D 螢幕）
+    // =========================================================================
+    let clock = new THREE.Clock();
+    let lastDisplayUpdate = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      controls.update();
+
+      // 1. 風力發電機旋轉
+      const windSpeed = ((state.wind + WEATHER_MODES[state.weatherIndex].windAdd) / 100) * 3.8 + state.boostWind * 4.0;
+      animatedItems.turbineBlades.forEach((r) => { r.rotation.z -= dt * windSpeed; });
+
+      // 2. 儲能電池光柱脈動
+      animatedItems.bessBars.forEach((bar, i) => {
+        const pulse = 0.55 + Math.sin(t * 3 + i * 0.8) * 0.25 + state.boostWind * 0.3;
+        bar.material.emissiveIntensity = pulse;
+      });
+
+      // 3. SDGs 17 色永續之輪緩慢旋轉
+      if (animatedItems.sdgWheel) animatedItems.sdgWheel.rotation.y += dt * 0.45;
+
+      // 4. 輕軌列車與電動接駁巴士
+      const transitSpeed = (0.04 + (state.transit / 100) * 0.08) * (1 + state.boostTransit);
+      if (animatedItems.trainCurve) {
+        animatedItems.trainCars.forEach((c) => {
+          const u = (t * transitSpeed + c.offset) % 1;
+          const pos = animatedItems.trainCurve.getPointAt(u);
+          const next = animatedItems.trainCurve.getPointAt((u + 0.01) % 1);
+          c.mesh.position.copy(pos);
+          c.mesh.lookAt(next);
+        });
+      }
+      if (animatedItems.busCurve) {
+        animatedItems.buses.forEach((b) => {
+          const u = (t * transitSpeed * 0.85 + b.offset) % 1;
+          const pos = animatedItems.busCurve.getPointAt(u);
+          const next = animatedItems.busCurve.getPointAt((u + 0.01) % 1);
+          b.mesh.position.copy(pos);
+          b.mesh.lookAt(next);
+        });
+      }
+
+      // 5. 垂直農場旋轉層與植物生長燈
+      const farmSpeed = (0.25 + (state.recycle / 100) * 0.45) * (1 + state.boostFarm);
+      animatedItems.farmRacks.forEach((r, i) => { r.rotation.y += dt * farmSpeed * (i % 2 === 0 ? 1 : -1); });
+      animatedItems.farmLightMats.forEach((m) => { m.emissiveIntensity = 0.55 + state.boostFarm * 0.45; });
+
+      // 6. 資源回收輸送帶方塊移動
+      const beltSpeed = (0.14 + (state.recycle / 100) * 0.22) * (1 + state.boostFarm);
+      animatedItems.conveyorBlocks.forEach((b) => {
+        b.progress = (b.progress + dt * beltSpeed) % 1;
+        b.mesh.position.x = -14.8 + b.progress * 6.4;
+      });
+
+      // 7. 環保物流無人機巡檢
+      animatedItems.drones.forEach((d) => {
+        const a = t * 0.75 + d.phase;
+        d.mesh.position.set(-10 + Math.cos(a) * d.radius, 8.6 + Math.sin(t * 2 + d.phase) * 0.4, 9.5 + Math.sin(a) * d.radius);
+      });
+
+      // 8. 淨水廠刮泥臂、電動渡輪與水面微動
+      if (animatedItems.clarifierArm) animatedItems.clarifierArm.rotation.y -= dt * (0.45 + state.boostWater * 1.2);
+      if (animatedItems.ferry) {
+        animatedItems.ferry.position.x = 12.5 + Math.sin(t * 0.4) * 2.6;
+        animatedItems.ferry.position.z = 13.2 + Math.cos(t * 0.4) * 1.8;
+        animatedItems.ferry.rotation.y = Math.atan2(Math.cos(t * 0.4) * 2.6, -Math.sin(t * 0.4) * 1.8);
+      }
+      if (animatedItems.waterMesh) animatedItems.waterMesh.position.y = 0.24 + Math.sin(t * 2.0) * 0.03;
+
+      // 9. 白鷺／小鳥飛行與振翅
+      animatedItems.birds.forEach((b) => {
+        b.angle += dt * (0.55 + state.boostWater * 0.5);
+        b.group.position.set(10 + Math.cos(b.angle) * b.radius, b.height + Math.sin(t * 2 + b.angle) * 0.4, 10 + Math.sin(b.angle) * b.radius);
+        b.group.rotation.y = -b.angle;
+        const flap = Math.sin(t * 10 + b.angle) * 0.45;
+        b.wingL.rotation.z = flap;
+        b.wingR.rotation.z = -flap;
+      });
+
+      // 10. 雲朵緩慢飄移
+      animatedItems.clouds.forEach((c) => {
+        c.position.x += dt * (0.4 + state.wind * 0.01);
+        if (c.position.x > 28) c.position.x = -28;
+      });
+
+      // 11. 人物呼吸待機與頭頂光標旋轉
+      animatedItems.characters.forEach((ch) => {
+        ch.beacon.position.y = 2.15 + Math.sin(t * 3 + ch.phase) * 0.14;
+        ch.beacon.rotation.y += dt * 1.8;
+      });
+
+      // 12. 降雨粒子更新
+      if (animatedItems.rainSystem && animatedItems.rainSystem.visible) {
+        const pos = animatedItems.rainSystem.geometry.attributes.position.array;
+        for (let i = 0; i < pos.length; i += 3) {
+          pos[i + 1] -= dt * 22;
+          if (pos[i + 1] < 0) pos[i + 1] = 26;
+        }
+        animatedItems.rainSystem.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // 13. 慶祝彩帶粒子更新
+      if (animatedItems.confettiActive) {
+        const pos = animatedItems.confettiSystem.geometry.attributes.position.array;
+        for (let i = 0; i < animatedItems.confettiVelocities.length; i++) {
+          const v = animatedItems.confettiVelocities[i];
+          pos[i * 3] += v.vx;
+          pos[i * 3 + 1] += v.vy;
+          pos[i * 3 + 2] += v.vz;
+          v.vy -= 0.004;
+        }
+        animatedItems.confettiSystem.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // 14. 節流每 250ms 更新 4 座 3D CanvasTexture 螢幕
+      if (performance.now() - lastDisplayUpdate > 250) {
+        update3DDisplays();
+        lastDisplayUpdate = performance.now();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // 視窗載入完成後啟動
+    window.onload = function () {
+      initThree();
+      recalcMetrics();
+      renderQuests();
+      update3DDisplays();
+      animate();
+
+      // 淡出載入遮罩
+      const loader = document.getElementById('loading-overlay');
+      setTimeout(() => {
+        loader.style.opacity = '0';
+        setTimeout(() => loader.remove(), 700);
+      }, 450);
+    };
+  </script>
+
+  <!-- PWA：註冊 Service Worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
